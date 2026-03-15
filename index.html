@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ASL Trainer</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:#0f0f12;font-family:'Segoe UI',system-ui,sans-serif;color:#e8e8f0;min-height:100vh}
+
+    #app{display:grid;grid-template-columns:1fr 340px;height:100vh;gap:0}
+
+    /* Linke Seite – Kamera */
+    #cam-side{position:relative;background:#080810;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    #vid{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:0.85}
+    #overlay-canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
+
+    /* Erkannte Geste groß anzeigen */
+    #big-letter{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);font-size:120px;font-weight:700;color:#fff;text-shadow:0 0 40px rgba(100,180,255,.5);line-height:1;pointer-events:none;transition:transform .15s,opacity .15s}
+    #big-letter.flash{transform:translateX(-50%) scale(1.2)}
+    #conf-bar-wrap{position:absolute;bottom:16px;left:24px;right:24px;height:4px;background:rgba(255,255,255,.1);border-radius:2px}
+    #conf-bar{height:100%;border-radius:2px;background:#4488ff;width:0%;transition:width .15s}
+    #status-cam{position:absolute;top:16px;left:16px;font-size:12px;padding:4px 10px;border-radius:12px;background:rgba(255,255,255,.08);color:rgba(255,255,255,.5)}
+
+    /* Rechte Seite – Panel */
+    #panel{background:#14141a;border-left:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:0;overflow:hidden}
+
+    /* Aufgaben-Karte */
+    #task-card{padding:20px;border-bottom:1px solid rgba(255,255,255,.07)}
+    #task-label{font-size:11px;color:rgba(255,255,255,.3);letter-spacing:.06em;margin-bottom:8px}
+    #task-word{font-size:32px;font-weight:700;letter-spacing:8px;color:#fff;margin-bottom:8px;font-family:monospace}
+    #task-progress{display:flex;gap:4px;flex-wrap:wrap}
+    .tl{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;font-family:monospace;border:1.5px solid rgba(255,255,255,.1);color:rgba(255,255,255,.3);transition:all .2s}
+    .tl.current{border-color:#4488ff;color:#4488ff;background:rgba(68,136,255,.1)}
+    .tl.correct{border-color:#44cc88;color:#44cc88;background:rgba(68,204,136,.1)}
+    .tl.wrong{border-color:#ff4466;color:#ff4466;background:rgba(255,68,102,.1);animation:shake .3s}
+    @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+    /* Live Feed */
+    #live-card{padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.07)}
+    #live-label{font-size:11px;color:rgba(255,255,255,.3);letter-spacing:.06em;margin-bottom:10px}
+    #live-letter{font-size:56px;font-weight:700;font-family:monospace;color:#fff;line-height:1;margin-bottom:4px;min-height:60px}
+    #live-conf{font-size:12px;color:rgba(255,255,255,.3)}
+
+    /* Eingabe-History */
+    #history-card{padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.07);flex:1;overflow-y:auto}
+    #history-label{font-size:11px;color:rgba(255,255,255,.3);letter-spacing:.06em;margin-bottom:10px}
+    #typed-word{font-size:22px;font-weight:600;font-family:monospace;letter-spacing:4px;color:#fff;min-height:32px;word-break:break-all}
+
+    /* Korrektur */
+    #correction-card{padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.07);display:none}
+    #correction-card.visible{display:block}
+    #corr-label{font-size:11px;color:rgba(255,255,255,.3);letter-spacing:.06em;margin-bottom:8px}
+    #corr-text{font-size:13px;color:#ffcc66;line-height:1.6}
+
+    /* Buttons */
+    #controls{padding:16px 20px;display:flex;flex-direction:column;gap:8px}
+    .btn{padding:9px 16px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:rgba(255,255,255,.8);font-size:13px;cursor:pointer;text-align:center;transition:background .15s}
+    .btn:hover{background:rgba(255,255,255,.1)}
+    .btn.primary{background:rgba(68,136,255,.2);border-color:rgba(68,136,255,.4);color:#88aaff}
+    .btn.primary:hover{background:rgba(68,136,255,.3)}
+    #api-row{display:flex;gap:8px}
+    #api-key{flex:1;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#fff;font-size:12px;font-family:monospace}
+    #api-key::placeholder{color:rgba(255,255,255,.2)}
+
+    /* Overlay */
+    #start-overlay{position:absolute;inset:0;background:rgba(8,8,16,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:10}
+    #start-overlay p{font-size:13px;color:rgba(255,255,255,.35);text-align:center;max-width:300px;line-height:1.8}
+    #start-overlay button{padding:12px 32px;border-radius:10px;border:1px solid rgba(68,136,255,.4);background:rgba(68,136,255,.15);color:#88aaff;font-size:14px;cursor:pointer}
+    code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:3px;font-size:11px}
+
+    /* Wort-Auswahl */
+    #word-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .wbtn{padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.6);font-size:12px;cursor:pointer;font-family:monospace}
+    .wbtn:hover{background:rgba(255,255,255,.09)}
+    .wbtn.active{border-color:#4488ff;color:#88aaff;background:rgba(68,136,255,.12)}
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Kamera-Seite -->
+  <div id="cam-side">
+    <video id="vid" autoplay playsinline muted></video>
+    <canvas id="overlay-canvas"></canvas>
+    <div id="big-letter">–</div>
+    <div id="conf-bar-wrap"><div id="conf-bar"></div></div>
+    <div id="status-cam" id="status-cam">Kamera inaktiv</div>
+    <div id="tts-status" style="position:absolute;top:16px;right:16px;font-size:12px;padding:4px 10px;border-radius:12px;background:rgba(255,255,255,.08);color:rgba(255,255,255,.5)">🔊 Browser-Stimme</div>
+
+    <div id="start-overlay">
+      <p>ASL Buchstaben-Trainer<br>
+         Zeige Handzeichen in die Kamera.<br>
+         Über lokalem Server öffnen:<br>
+         <code>python3 server.py</code> → <code>http://localhost:8080</code>
+      </p>
+      <button id="start-btn">Kamera starten</button>
+    </div>
+  </div>
+
+  <!-- Panel -->
+  <div id="panel">
+
+    <div id="task-card">
+      <div id="task-label">AKTUELLES WORT</div>
+      <div id="task-word"></div>
+      <div id="task-progress"></div>
+      <div id="word-btns"></div>
+    </div>
+
+    <div id="live-card">
+      <div id="live-label">ERKANNTE GESTE</div>
+      <div id="live-letter">–</div>
+      <div id="live-conf">Konfidenz: –</div>
+    </div>
+
+    <div id="history-card">
+      <div id="history-label">EINGEGEBEN</div>
+      <div id="typed-word"></div>
+    </div>
+
+    <div id="correction-card">
+      <div id="corr-label">KI-KORREKTUR</div>
+      <div id="corr-text"></div>
+    </div>
+
+    <div id="controls">
+      <div id="api-row">
+        <input id="api-key" type="password" placeholder="Anthropic API Key (sk-ant-...)"/>
+      </div>
+      <button class="btn primary" id="correct-btn">KI-Korrektur anfordern</button>
+      <button class="btn" id="next-btn">Nächstes Wort →</button>
+      <button class="btn" id="reset-btn">Zurücksetzen</button>
+    </div>
+
+  </div>
+</div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver } from 'https://esm.sh/@mediapipe/tasks-vision@0.10.14'
+
+// ── Wortliste ─────────────────────────────────────────────────────────────
+const WORDS = ['CAT','DOG','BAD','FLY','HI','BYE','LOVE','BALL','CAB','FLAG']
+let currentWord = WORDS[0]
+let currentIdx  = 0   // welcher Buchstabe im Wort
+let typedSoFar  = ''
+let mistakes    = []  // {expected, got, position}
+
+// ── ASL Gesten-Erkennung ──────────────────────────────────────────────────
+// Basiert auf Finger-Zustand (ausgestreckt/eingeklappt) + Geometrie
+// Unterstützt: A B C D F H I K L R U V W Y
+
+function d2(a,b){ return Math.sqrt((a.x-b.x)**2+(a.y-b.y)**2) }
+function d3(a,b){ return Math.sqrt((a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2) }
+
+function fingerExtended(lm, tip, mid, base) {
+  // Finger ausgestreckt wenn Spitze weiter von Handgelenk als Basis
+  return d2(lm[tip], lm[0]) > d2(lm[base], lm[0]) * 1.1
+}
+
+function recognizeASL(lm) {
+  // Alle Finger-States
+  const thumb  = lm[4].x  < lm[3].x   // rechts: daumen links = raus
+  const index  = fingerExtended(lm, 8,  7, 6)
+  const middle = fingerExtended(lm, 12, 11, 10)
+  const ring   = fingerExtended(lm, 16, 15, 14)
+  const pinky  = fingerExtended(lm, 20, 19, 18)
+
+  // Abstände für feinere Unterscheidung
+  const thumbIndexDist  = d2(lm[4], lm[8])
+  const indexMiddleDist = d2(lm[8], lm[12])
+  const palmWidth       = d2(lm[5], lm[17])
+
+  const fingers = [index, middle, ring, pinky]
+  const count   = fingers.filter(Boolean).length
+
+  // ── Buchstaben ────────────────────────────────────────────────────────
+  // A: Faust, Daumen seitlich
+  if (!index && !middle && !ring && !pinky && thumb)
+    return { letter:'A', conf:0.85 }
+
+  // B: alle 4 Finger hoch, Daumen ein
+  if (index && middle && ring && pinky && !thumb)
+    return { letter:'B', conf:0.88 }
+
+  // C: alle Finger leicht gebogen, runde Form
+  if (thumbIndexDist > palmWidth*0.4 && thumbIndexDist < palmWidth*0.9
+      && !index && !middle && !ring && !pinky)
+    return { letter:'C', conf:0.75 }
+
+  // D: Zeigefinger hoch, Rest + Daumen berühren sich
+  if (index && !middle && !ring && !pinky && thumbIndexDist > palmWidth*0.3)
+    return { letter:'D', conf:0.80 }
+
+  // F: Daumen + Zeigefinger berühren sich (Kreis), Rest hoch
+  if (thumbIndexDist < palmWidth*0.25 && middle && ring && pinky)
+    return { letter:'F', conf:0.82 }
+
+  // H: Zeige + Mittel ausgestreckt horizontal nebeneinander
+  if (index && middle && !ring && !pinky && !thumb
+      && indexMiddleDist < palmWidth*0.3)
+    return { letter:'H', conf:0.78 }
+
+  // I: nur Kleiner Finger hoch
+  if (!index && !middle && !ring && pinky && !thumb)
+    return { letter:'I', conf:0.85 }
+
+  // K: Zeige + Mittel gespreizt, Daumen zwischen ihnen
+  if (index && middle && !ring && !pinky && thumb
+      && indexMiddleDist > palmWidth*0.3)
+    return { letter:'K', conf:0.75 }
+
+  // L: Zeigefinger + Daumen = L-Form
+  if (index && !middle && !ring && !pinky && thumb
+      && lm[4].y < lm[3].y)  // Daumen zeigt hoch
+    return { letter:'L', conf:0.87 }
+
+  // R: Zeige + Mittel gekreuzt (Distanz klein)
+  if (index && middle && !ring && !pinky && !thumb
+      && indexMiddleDist < palmWidth*0.2)
+    return { letter:'R', conf:0.76 }
+
+  // U: Zeige + Mittel zusammen hoch
+  if (index && middle && !ring && !pinky && !thumb
+      && indexMiddleDist < palmWidth*0.25)
+    return { letter:'U', conf:0.77 }
+
+  // V: Zeige + Mittel gespreizt (Victory)
+  if (index && middle && !ring && !pinky && !thumb
+      && indexMiddleDist > palmWidth*0.35)
+    return { letter:'V', conf:0.84 }
+
+  // W: Zeige + Mittel + Ring hoch, gespreizt
+  if (index && middle && ring && !pinky && !thumb)
+    return { letter:'W', conf:0.83 }
+
+  // Y: Daumen + Kleiner Finger ausgestreckt
+  if (!index && !middle && !ring && pinky && thumb)
+    return { letter:'Y', conf:0.86 }
+
+  return { letter: null, conf: 0 }
+}
+
+// ── Speech – Microsoft Neural Stimme via Web Speech API ──────────────────
+// Wählt automatisch die beste verfügbare Microsoft/deutsche Stimme aus.
+// Funktioniert am besten in Microsoft Edge (Katja, Conrad neural).
+// Optional: tts_server.py starten für noch bessere Amala Neural Stimme.
+
+let selectedVoice = null
+let edgeTtsAvailable = null  // optionaler lokaler TTS-Server
+
+function loadVoices() {
+  return new Promise(resolve => {
+    const voices = window.speechSynthesis.getVoices()
+    if (voices.length) { resolve(voices); return }
+    window.speechSynthesis.onvoiceschanged = () => resolve(window.speechSynthesis.getVoices())
+  })
+}
+
+async function initVoice() {
+  const voices = await loadVoices()
+  const ttsStatus = document.getElementById('tts-status')
+
+  // Optionalen lokalen TTS-Server prüfen (tts_server.py)
+  try {
+    const r = await fetch('http://localhost:8081/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: ' ', rate: '+0%' }),
+      signal: AbortSignal.timeout(1500)
+    })
+    if (r.ok) {
+      edgeTtsAvailable = true
+      ttsStatus.textContent = '🎙 Amala Neural (Microsoft)'
+      return
+    }
+  } catch { edgeTtsAvailable = false }
+
+  // Prioritätsliste Web Speech: Microsoft Neural zuerst
+  const priority = [
+    v => v.name.includes('Microsoft') && v.name.includes('Amala'),
+    v => v.name.includes('Microsoft') && v.name.includes('Katja'),
+    v => v.name.includes('Microsoft') && v.name.includes('Conrad'),
+    v => v.name.includes('Microsoft') && v.lang.startsWith('de'),
+    v => v.name.includes('Google') && v.lang.startsWith('de'),
+    v => v.lang === 'de-DE',
+    v => v.lang.startsWith('de'),
+  ]
+
+  for (const test of priority) {
+    const found = voices.find(test)
+    if (found) { selectedVoice = found; break }
+  }
+
+  ttsStatus.textContent = selectedVoice
+    ? '🎙 ' + selectedVoice.name.replace('Microsoft ', '').split(' ')[0]
+    : '🔊 Standard-Stimme'
+}
+
+async function speak(text, rate = 1.1) {
+  // Optionaler Edge-TTS Server – beste Qualität
+  if (edgeTtsAvailable) {
+    try {
+      const r = await fetch('http://localhost:8081/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, rate: '+0%' })
+      })
+      const blob = await r.blob()
+      new Audio(URL.createObjectURL(blob)).play()
+      return
+    } catch { /* Fallback auf Web Speech */ }
+  }
+  // Web Speech API Fallback
+  if (!window.speechSynthesis) return
+  window.speechSynthesis.cancel()
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = 'de-DE'; u.rate = rate
+  if (selectedVoice) u.voice = selectedVoice
+  window.speechSynthesis.speak(u)
+}
+
+initVoice()
+
+// ── UI Refs ───────────────────────────────────────────────────────────────
+const bigLetter    = document.getElementById('big-letter')
+const confBar      = document.getElementById('conf-bar')
+const statusCam    = document.getElementById('status-cam')
+const liveLetter   = document.getElementById('live-letter')
+const liveConf     = document.getElementById('live-conf')
+const taskWord     = document.getElementById('task-word')
+const taskProgress = document.getElementById('task-progress')
+const typedWordEl  = document.getElementById('typed-word')
+const corrCard     = document.getElementById('correction-card')
+const corrText     = document.getElementById('corr-text')
+const wordBtns     = document.getElementById('word-btns')
+
+// ── Wort-Setup ────────────────────────────────────────────────────────────
+function setupWord(word) {
+  currentWord = word; currentIdx = 0; typedSoFar = ''; mistakes = []
+  taskWord.textContent = word
+  typedWordEl.textContent = ''
+  corrCard.classList.remove('visible')
+  renderProgress()
+  speak('Buchstabiere: ' + word.split('').join(' '), 0.85)
+}
+
+function renderProgress() {
+  taskProgress.innerHTML = ''
+  for (let i = 0; i < currentWord.length; i++) {
+    const el = document.createElement('div')
+    el.className = 'tl'
+    el.textContent = currentWord[i]
+    if (i < currentIdx) el.classList.add('correct')
+    else if (i === currentIdx) el.classList.add('current')
+    taskProgress.appendChild(el)
+  }
+}
+
+// Wort-Buttons
+WORDS.forEach(w => {
+  const b = document.createElement('button')
+  b.className = 'wbtn' + (w === currentWord ? ' active' : '')
+  b.textContent = w
+  b.onclick = () => {
+    document.querySelectorAll('.wbtn').forEach(x=>x.classList.remove('active'))
+    b.classList.add('active')
+    setupWord(w)
+  }
+  wordBtns.appendChild(b)
+})
+
+setupWord(currentWord)
+
+// ── Buchstabe erkannt → verarbeiten ──────────────────────────────────────
+let lastConfirmed = null
+let confirmCount  = 0
+const CONFIRM_FRAMES = 8  // so viele Frames in Folge für Bestätigung
+
+function processLetter(letter) {
+  if (letter === lastConfirmed) {
+    confirmCount++
+  } else {
+    lastConfirmed = letter
+    confirmCount = 1
+    return
+  }
+
+  if (confirmCount !== CONFIRM_FRAMES) return  // genau beim Erreichen auslösen
+
+  const expected = currentWord[currentIdx]
+  if (letter === expected) {
+    // Richtig!
+    speak('Super! ' + letter)
+    typedSoFar += letter
+    typedWordEl.textContent = typedSoFar
+
+    const els = taskProgress.querySelectorAll('.tl')
+    els[currentIdx].classList.remove('current')
+    els[currentIdx].classList.add('correct')
+    currentIdx++
+
+    if (currentIdx >= currentWord.length) {
+      const praise = ['Super gemacht!', 'Fantastisch!', 'Wow, das war super!', 'Klasse!', 'Du rockst das!']
+      const msg = praise[Math.floor(Math.random()*praise.length)] + ' ' + currentWord
+      setTimeout(() => speak(msg), 300)
+      currentIdx = currentWord.length
+    } else {
+      els[currentIdx]?.classList.add('current')
+    }
+  } else {
+    // Falsch!
+    speak('Fast! Probier nochmal ' + expected)
+    mistakes.push({ pos: currentIdx, expected, got: letter })
+
+    const els = taskProgress.querySelectorAll('.tl')
+    els[currentIdx].classList.add('wrong')
+    setTimeout(() => {
+      els[currentIdx].classList.remove('wrong')
+    }, 600)
+
+    typedSoFar += letter.toLowerCase()  // Fehler klein zeigen
+    typedWordEl.innerHTML = typedSoFar.split('').map((c,i) => {
+      const ok = c === currentWord[i]?.toLowerCase() || c === currentWord[i]
+      return `<span style="color:${ok?'#44cc88':'#ff4466'}">${c.toUpperCase()}</span>`
+    }).join('')
+  }
+}
+
+// ── Canvas Skeleton ───────────────────────────────────────────────────────
+const overlayCanvas = document.getElementById('overlay-canvas')
+const ctx = overlayCanvas.getContext('2d')
+
+function drawHand(lm) {
+  const W = overlayCanvas.width, H = overlayCanvas.height
+  const CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [0,9],[9,10],[10,11],[11,12],
+    [0,13],[13,14],[14,15],[15,16],
+    [0,17],[17,18],[18,19],[19,20],
+    [5,9],[9,13],[13,17]
+  ]
+  ctx.clearRect(0, 0, W, H)
+  ctx.strokeStyle = 'rgba(80,160,255,0.6)'
+  ctx.lineWidth = 2
+  for (const [a,b] of CONNECTIONS) {
+    ctx.beginPath()
+    ctx.moveTo(lm[a].x*W, lm[a].y*H)
+    ctx.lineTo(lm[b].x*W, lm[b].y*H)
+    ctx.stroke()
+  }
+  for (const p of lm) {
+    ctx.beginPath()
+    ctx.arc(p.x*W, p.y*H, 4, 0, Math.PI*2)
+    ctx.fillStyle = 'rgba(120,200,255,0.9)'
+    ctx.fill()
+  }
+}
+
+// ── MediaPipe ─────────────────────────────────────────────────────────────
+async function startCamera() {
+  document.getElementById('start-overlay').style.display = 'none'
+  statusCam.textContent = 'Lädt…'
+
+  let landmarker
+  try {
+    const vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+    )
+    landmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        delegate: 'GPU'
+      },
+      runningMode: 'VIDEO',
+      numHands: 1,
+      minHandDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.6
+    })
+  } catch(e) {
+    statusCam.textContent = 'Fehler: ' + e.message
+    document.getElementById('start-overlay').style.display = 'flex'
+    return
+  }
+
+  const vid = document.getElementById('vid')
+  try {
+    vid.srcObject = await navigator.mediaDevices.getUserMedia({ video:{ width:640, height:480, facingMode:'user' }})
+    await vid.play()
+  } catch(e) {
+    statusCam.textContent = 'Kamera: ' + e.message
+    return
+  }
+
+  overlayCanvas.width  = vid.videoWidth  || 640
+  overlayCanvas.height = vid.videoHeight || 480
+
+  statusCam.textContent = 'Tracking aktiv'
+  let lastT = -1
+
+  function loop() {
+    if (vid.readyState >= 2 && vid.currentTime !== lastT) {
+      lastT = vid.currentTime
+      const r = landmarker.detectForVideo(vid, performance.now())
+
+      if (r.landmarks?.length) {
+        const lm = r.landmarks[0]
+        drawHand(lm)
+        const { letter, conf } = recognizeASL(lm)
+
+        if (letter) {
+          bigLetter.textContent = letter
+          liveLetter.textContent = letter
+          liveConf.textContent = 'Konfidenz: ' + Math.round(conf*100) + '%'
+          confBar.style.width = (conf*100) + '%'
+          bigLetter.classList.add('flash')
+          setTimeout(() => bigLetter.classList.remove('flash'), 150)
+          processLetter(letter)
+        } else {
+          bigLetter.textContent = '?'
+          liveLetter.textContent = '–'
+          liveConf.textContent = 'Keine Geste erkannt'
+          confBar.style.width = '0%'
+          lastConfirmed = null; confirmCount = 0
+        }
+      } else {
+        ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height)
+        bigLetter.textContent = '–'
+        liveLetter.textContent = '–'
+        liveConf.textContent = 'Keine Hand sichtbar'
+        confBar.style.width = '0%'
+        lastConfirmed = null; confirmCount = 0
+      }
+    }
+    requestAnimationFrame(loop)
+  }
+  loop()
+}
+
+document.getElementById('start-btn').onclick = startCamera
+
+// ── Buttons ───────────────────────────────────────────────────────────────
+document.getElementById('reset-btn').onclick = () => setupWord(currentWord)
+
+document.getElementById('next-btn').onclick = () => {
+  const i = WORDS.indexOf(currentWord)
+  const next = WORDS[(i+1) % WORDS.length]
+  document.querySelectorAll('.wbtn').forEach((b,j) => {
+    b.classList.toggle('active', WORDS[j] === next)
+  })
+  setupWord(next)
+}
+
+// ── KI-Korrektur ──────────────────────────────────────────────────────────
+document.getElementById('correct-btn').onclick = async () => {
+  const apiKey = document.getElementById('api-key').value.trim()
+  if (!apiKey) { alert('Bitte Anthropic API Key eingeben'); return }
+  if (!mistakes.length) {
+    const superText = '🎉 Wow, kein einziger Fehler! Du bist ein absoluter Finger-Alphabet-Star!'
+    corrText.textContent = superText
+    corrCard.classList.add('visible')
+    speak(superText)
+    return
+  }
+
+  corrText.textContent = '🤔 Einen Moment…'
+  corrCard.classList.add('visible')
+
+  const mistakeDesc = mistakes.map(m =>
+    `Buchstabe ${m.expected} (Position ${m.pos+1}): du hast ${m.got} gezeigt`
+  ).join('; ')
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json', 'x-api-key':apiKey, 'anthropic-version':'2023-06-01' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 350,
+        system: `Du bist Lumi, ein supernetter und lustiger Lern-Roboter für Kinder und Einsteiger die das ASL-Fingeralphabet lernen. Du redest locker wie ein guter Freund, verwendest manchmal Emojis, bist immer ermutigend und machst das Lernen Spaß. Niemals streng oder trocken. Antworte immer auf Deutsch.`,
+        messages: [{
+          role: 'user',
+          content: `Ich habe das Wort "${currentWord}" buchstabiert und dabei folgende Fehler gemacht: ${mistakeDesc}. Gib mir einen superfreundlichen Tipp wie ich die Buchstaben besser unterscheiden kann! Erkläre kurz und locker mit einem konkreten Trick zum Merken. Max 3-4 kurze Sätze.`
+        }]
+      })
+    })
+    const data = await res.json()
+    const text = data.content?.[0]?.text || 'Ups, keine Antwort bekommen!'
+    corrText.textContent = text
+    // Emojis vor Vorlesen entfernen
+    speak(text.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim().substring(0, 200), 1.0)
+  } catch(e) {
+    corrText.textContent = 'Hoppla! Fehler: ' + e.message
+  }
+}
+
+</script>
+</body>
+</html>
